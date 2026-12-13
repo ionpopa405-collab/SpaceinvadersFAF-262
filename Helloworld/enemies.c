@@ -4,6 +4,8 @@
 #include "raylib.h"
 #define star_count 75
 #define bullet_count 50
+#define hitbox_count 5
+
 const int screenWidth = 800;
 const int screenHeight = 600;
 float starposx[star_count];
@@ -36,6 +38,30 @@ void DrawPlayerShip(float x, float y, Color color) {
     };
     DrawTexturePro(spaceship, source, destination,
                    (Vector2){0, 0}, 0.0f, color);
+}
+Rectangle playerHitboxes[hitbox_count];
+void UpdatePlayerHitboxes(float x, float y) {
+    x -= 2;
+    playerHitboxes[0] = (Rectangle){
+        x + 21.6f, y, 10.8f, 37
+    };
+    playerHitboxes[1] = (Rectangle){
+        x + 12.96f, y + 8, 28.08f, 8
+    };
+    playerHitboxes[2] = (Rectangle){
+        x + 5.4f, y + 16, 43.2f, 14
+    };
+    playerHitboxes[3] = (Rectangle){
+        x, y + 25, 10.8f, 20
+    };
+    playerHitboxes[4] = (Rectangle){
+        x + 43.2f, y + 25, 10.8f, 20
+    };
+}
+void DrawPlayerHitboxes(void) {
+    for (int i = 0; i < hitbox_count; i++) {
+        DrawRectangleLinesEx(playerHitboxes[i], 1, RED);
+    }
 }
 void DrawEnemy() {
         for (int i=0; i<enemy_count; i++) {
@@ -162,7 +188,7 @@ int main(void) {
         if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) player.x += speed;
         if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) player.y -= speed;
         if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) player.y += speed;
-
+        UpdatePlayerHitboxes(player.x, player.y);
         if (player.x < 2)
         player.x = 2;
         if (player.x > screenWidth - 52)
@@ -181,6 +207,7 @@ int main(void) {
         ClearBackground(BLACK);
         Draw_Star();
         DrawPlayerShip(player.x, player.y, WHITE);
+        // DrawPlayerHitboxes();
         DrawBullets();
         DrawEnemy();
         DrawText(TextFormat("Wave %d: %.0f", Wave_Count, Wave_Timer), 20, 20, 20, WHITE);
