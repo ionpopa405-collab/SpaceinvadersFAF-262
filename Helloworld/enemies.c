@@ -3,7 +3,7 @@
 #include <time.h>
 #include "raylib.h"
 #define star_count 75
-
+#define bullet_count 50
 const int screenWidth = 800;
 const int screenHeight = 600;
 float starposx[star_count];
@@ -11,7 +11,7 @@ float starposy[star_count];
 float Wave_Timer=30.0f;
 short Wave_Count=1;
 float Wave_Pause=10.0f;
-float Enemy_Speed=4.0f;
+float Enemy_Speed=2.0f;
 float Enemy_Cooldown=0.3f;
 float Enemy_Timer=0.0f;
 int enemy_count = 0;
@@ -23,15 +23,19 @@ typedef struct Enemy{
     bool isAlive;
 } Enemy;
 Enemy *enemies;
+Texture2D spaceship;
 void DrawPlayerShip(float x, float y, Color color) {
-    DrawRectangle((int)x + 20, (int)y,      10, 8,  color); 
-    DrawRectangle((int)x + 12, (int)y + 8,  26, 8,  color); 
-    DrawRectangle((int)x+5,      (int)y + 16, 40, 14, color);
-    DrawRectangle((int)x,      (int)y + 25, 10, 20, color); 
-    DrawRectangle((int)x+40,      (int)y + 25, 10, 20, color);
-    DrawRectangle((int)x-2,      (int)y + 33, 3, 12, color); 
-    DrawRectangle((int)x+49,      (int)y + 33, 3, 12, color);
-    DrawRectangle((int)x + 20, (int)y+25,      10, 12,  color);
+    Rectangle source = {
+        0, 0,
+        spaceship.width,
+        spaceship.height
+    };
+    Rectangle destination = {
+        x - 2, y,
+        54, 45
+    };
+    DrawTexturePro(spaceship, source, destination,
+                   (Vector2){0, 0}, 0.0f, color);
 }
 void DrawEnemy() {
         for (int i=0; i<enemy_count; i++) {
@@ -59,6 +63,49 @@ void Draw_Star() {
 }
 
 
+typedef struct Bullet {
+    float bullet_x;
+    float bullet_y;
+    bool isActive;
+} Bullet;
+
+Bullet bullets[bullet_count] = {0};
+
+float Bullet_Speed = 8.0f;
+
+void FireBullet(float x, float y) {
+    for (int i = 0; i < bullet_count; i++) {
+        if (bullets[i].isActive == false) {
+            bullets[i].bullet_x = x + 23;
+            bullets[i].bullet_y = y - 12;
+            bullets[i].isActive = true;
+            break;
+        }
+    }
+}
+
+void UpdateBullets() {
+    for (int i = 0; i < bullet_count; i++) {
+        if (bullets[i].isActive == true) {
+            bullets[i].bullet_y -= Bullet_Speed;
+
+            if (bullets[i].bullet_y + 12 <= 0) {
+                bullets[i].isActive = false;
+            }
+        }
+    }
+}
+
+void DrawBullets() {
+    for (int i = 0; i < bullet_count; i++) {
+        if (bullets[i].isActive == true) {
+            DrawRectangle((int)bullets[i].bullet_x,
+                          (int)bullets[i].bullet_y,
+                          4, 12, YELLOW);
+        }
+    }
+}
+
 
 int main(void) {
     srand(time(NULL));
@@ -69,9 +116,15 @@ int main(void) {
         starposy[i]=starpos_y;
     }
     InitWindow(screenWidth, screenHeight, "Space Invaders");
+    spaceship = LoadTexture("../assets/spaceship.png");
+    SetTextureFilter(spaceship, TEXTURE_FILTER_POINT);
     SetTargetFPS(60);
-
-    Rectangle player = { screenWidth / 2.0f - 25, screenHeight - 60.0f, 50, 30 };
+    
+    Rectangle player = {
+    screenWidth / 2.0f - 25,
+    screenHeight - 60.0f,
+    54, 45
+    };
     float speed = 5.0f;
 
     while (!WindowShouldClose()) {
@@ -110,17 +163,25 @@ int main(void) {
         if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) player.y -= speed;
         if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) player.y += speed;
 
-        if (player.x < 0) player.x = 0;
-        if (player.x > screenWidth - player.width) player.x = screenWidth - player.width;
-        if (player.y < 0) player.y = 0;
-        if (player.y > screenHeight - player.height) player.y = screenHeight - player.height;
+        if (player.x < 2)
+        player.x = 2;
+        if (player.x > screenWidth - 52)
+        player.x = screenWidth - 52;
+        if (player.y < 0)
+        player.y = 0;
+        if (player.y > screenHeight - player.height)
+        player.y = screenHeight - player.height;
         const char *waveText = TextFormat("Wave %d Coming", Wave_Count + 1);
         int textWidth = MeasureText(waveText, 50);
-
+        if (IsKeyPressed(KEY_SPACE)) {
+        FireBullet(player.x, player.y);
+        }
+        UpdateBullets();
         BeginDrawing();
         ClearBackground(BLACK);
         Draw_Star();
-        DrawPlayerShip(player.x, player.y, GREEN);
+        DrawPlayerShip(player.x, player.y, WHITE);
+        DrawBullets();
         DrawEnemy();
         DrawText(TextFormat("Wave %d: %.0f", Wave_Count, Wave_Timer), 20, 20, 20, WHITE);
         if (Wave_Timer <= 0 && Wave_Count<3 && Wave_Pause > 0) {
@@ -130,6 +191,7 @@ int main(void) {
         EndDrawing();
     }
     free(enemies);
+    UnloadTexture(spaceship);
     CloseWindow();
     return 0;
 }
