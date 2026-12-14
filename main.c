@@ -173,7 +173,7 @@ int main(void) {
         starposy[i]=starpos_y;
     }
     InitWindow(screenWidth, screenHeight, "Space Invaders");
-    spaceship = LoadTexture("../assets/spaceship.png");
+    spaceship = LoadTexture("assets/spaceship.png");
     SetTextureFilter(spaceship, TEXTURE_FILTER_POINT);
     SetTargetFPS(60);
 
