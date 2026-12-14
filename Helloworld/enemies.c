@@ -46,7 +46,6 @@ void DrawPlayerShip(float x, float y, Color color) {
     DrawTexturePro(spaceship, source, destination,
                    (Vector2){0, 0}, 0.0f, color);
 }
-
 Rectangle playerHitboxes[hitbox_count];
 void UpdatePlayerHitboxes(float x, float y) {
     x -= 2;
@@ -234,7 +233,7 @@ int main(void) {
         if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) player.x += speed;
         if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) player.y -= speed;
         if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) player.y += speed;
-
+        UpdatePlayerHitboxes(player.x, player.y);
         if (player.x < 2)
             player.x = 2;
         if (player.x > screenWidth - 52)
