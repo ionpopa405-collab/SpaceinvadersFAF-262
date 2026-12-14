@@ -1,10 +1,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <math.h>
 #include "raylib.h"
 #define star_count 75
 #define bullet_count 50
 #define hitbox_count 5
+#define player_starting_lives 3
+#define invinceble_time 1.5f
+#define particle_count 600
 
 const int screenWidth = 800;
 const int screenHeight = 600;
@@ -20,6 +24,10 @@ float Enemy_Bullet_Speed=7.0f;
 int enemy_count = 0;
 float enemy_bullet_cooldown = 0.0f;
 int enemy_bullet_count = 0;
+short player_lives = player_starting_lives;
+bool game_over = false;
+float invinceble_timer = 0.0f;
+
 
 typedef struct Enemy{
     float enemy_x;
@@ -34,6 +42,43 @@ typedef struct EnemyBullet {
     bool isActive;
 } EnemyBullet;
 EnemyBullet *enemy_bullets = NULL;
+
+typedef struct Particle {
+    Vector2 pos;
+    Vector2 vel;
+    float life;      // cat mai traieste (secunde)
+    float maxLife;
+    float size;
+    Color color;
+    bool active;
+} Particle;
+Particle particles[particle_count] = {0};
+
+static float RandFloat(float min, float max) {
+    return min + (GetRandomValue(0, 10000) / 10000.0f) * (max - min);
+}
+
+void UpdateParticles(float dt) {
+    for (int i = 0; i < particle_count; i++) {
+        if (!particles[i].active) continue;
+        particles[i].pos.x += particles[i].vel.x;
+        particles[i].pos.y += particles[i].vel.y;
+        particles[i].vel.x *= 0.95f;   // frecare, scanteile incetinesc
+        particles[i].vel.y *= 0.95f;
+        particles[i].life -= dt;
+        if (particles[i].life <= 0) particles[i].active = false;
+    }
+}
+
+void DrawParticles(void) {
+    for (int i = 0; i < particle_count; i++) {
+        if (!particles[i].active) continue;
+        float alpha = particles[i].life / particles[i].maxLife;
+        DrawRectangle((int)particles[i].pos.x, (int)particles[i].pos.y,
+                      (int)particles[i].size, (int)particles[i].size,
+                      Fade(particles[i].color, alpha));
+    }
+}
 
 Texture2D spaceship;
 void DrawPlayerShip(float x, float y, Color color) {
@@ -93,6 +138,25 @@ void SpawnEnemy(void) {
     enemies[slot].enemy_y = -30.0f;
     enemies[slot].enemy_type = 1;
     enemies[slot].isAlive = true;
+}
+
+void SpawnSparks(float x, float y, int count, Color c1, Color c2) {
+    for (int n = 0; n < count; n++) {
+        for (int i = 0; i < particle_count; i++) {
+            if (!particles[i].active) {
+                float angle = RandFloat(0.0f, 2.0f * PI);
+                float spd = RandFloat(1.0f, 6.0f);
+                particles[i].pos = (Vector2){x, y};
+                particles[i].vel = (Vector2){cosf(angle) * spd, sinf(angle) * spd};
+                particles[i].maxLife = RandFloat(0.2f, 0.6f);
+                particles[i].life = particles[i].maxLife;
+                particles[i].size = RandFloat(2.0f, 4.0f);
+                particles[i].color = (GetRandomValue(0, 1) == 0) ? c1 : c2;
+                particles[i].active = true;
+                break;
+            }
+        }
+    }
 }
 
 void UpdateEnemies(void) {
@@ -220,7 +284,27 @@ void DrawEnemyBullets() {
     }
 }
 
-void CheckBulletEnemyCollisions(void) {
+void DamagePlayer(float hitX, float hitY) {
+    if (invinceble_timer > 0 || game_over) return;
+
+    //player_lives--;
+    invinceble_timer = invinceble_time;
+
+    if (player_lives <= 0) {
+        game_over = true;
+        // explozie mare din mijlocul navei
+        Rectangle body = playerHitboxes[2];
+        SpawnSparks(body.x + body.width / 2, body.y + body.height / 2,
+                    80, WHITE, SKYBLUE);
+        SpawnSparks(body.x + body.width / 2, body.y + body.height / 2,
+                    40, ORANGE, YELLOW);
+    } else {
+        // scantei mici in punctul loviturii
+        SpawnSparks(hitX, hitY, 18, YELLOW, WHITE);
+    }
+}
+
+void CheckBulletEnemyCollisions() {
     for (int i = 0; i < bullet_count; i++) {
         if (!bullets[i].isActive) continue;
 
@@ -242,10 +326,75 @@ void CheckBulletEnemyCollisions(void) {
             if (CheckCollisionRecs(bulletRect, enemyRect)) {
                 bullets[i].isActive = false;
                 enemies[j].isAlive = false;
+                SpawnSparks(enemies[j].enemy_x + 18, enemies[j].enemy_y + 16,
+                            20, RED, ORANGE);
                 break; // glontul e consumat, nu mai verifica alti inamici
             }
         }
     }
+}
+
+void CheckEnemyBulletPlayerCollisions() {
+    for (int i = 0; i < enemy_bullet_count; i++) {
+        if (!enemy_bullets[i].isActive) continue;
+
+        Rectangle b = {
+            enemy_bullets[i].enemy_bullet_x,
+            enemy_bullets[i].enemy_bullet_y,
+            4, 12
+        };
+
+        for (int h = 0; h < hitbox_count; h++) {
+            if (CheckCollisionRecs(b, playerHitboxes[h])) {
+                enemy_bullets[i].isActive = false;
+                DamagePlayer(b.x + 2, b.y + 12);// aici scade viata / game over
+                return;
+                break;
+            }
+        }
+    }
+}
+
+void CheckEnemyPlayerCollisions(void) {
+    if (invinceble_timer > 0 || game_over) return;
+
+    for (int j = 0; j < enemy_count; j++) {
+        if (!enemies[j].isAlive) continue;
+
+        Rectangle enemyRect = { enemies[j].enemy_x, enemies[j].enemy_y, 36, 32 };
+
+        for (int h = 0; h < hitbox_count; h++) {
+            if (CheckCollisionRecs(enemyRect, playerHitboxes[h])) {
+                enemies[j].isAlive = false;
+                SpawnSparks(enemies[j].enemy_x + 18, enemies[j].enemy_y + 16,
+                            20, RED, ORANGE);
+                DamagePlayer(enemies[j].enemy_x + 18, enemies[j].enemy_y + 16);
+                return;
+            }
+        }
+    }
+}
+
+void ResetGame(Rectangle *player) {
+    Wave_Timer = 30.0f;
+    Wave_Count = 1;
+    Wave_Pause = 10.0f;
+    Enemy_Speed = 2.0f;
+    Enemy_Cooldown = 0.3f;
+    Enemy_Timer = 0.0f;
+    enemy_bullet_cooldown = 0.0f;
+
+    for (int i = 0; i < enemy_count; i++) enemies[i].isAlive = false;
+    for (int i = 0; i < enemy_bullet_count; i++) enemy_bullets[i].isActive = false;
+    for (int i = 0; i < bullet_count; i++) bullets[i].isActive = false;
+    for (int i = 0; i < particle_count; i++) particles[i].active = false;
+
+    player->x = screenWidth / 2.0f - 25;
+    player->y = screenHeight - 60.0f;
+
+    player_lives = player_starting_lives;
+    invinceble_timer = 0.0f;
+    game_over = false;
 }
 
 int main(void) {
@@ -275,6 +424,7 @@ int main(void) {
         Wave_Timer -= dt;
         enemy_bullet_cooldown += dt;
         Enemy_Timer += dt;
+        if (invinceble_timer > 0) invinceble_timer -= dt;
         if (IsKeyPressed(KEY_F11)) {
             ToggleBorderlessWindowed();
         }
@@ -321,6 +471,8 @@ int main(void) {
 
         UpdatePlayerHitboxes(player.x, player.y);
 
+        CheckEnemyBulletPlayerCollisions();
+
         const char *waveText = TextFormat("Wave %d Coming", Wave_Count + 1);
         int textWidth = MeasureText(waveText, 50);
         if (IsKeyPressed(KEY_SPACE)) {
@@ -330,14 +482,22 @@ int main(void) {
         UpdateEnemies();
         UpdateEnemyBullets();
         CheckBulletEnemyCollisions();
+        CheckEnemyPlayerCollisions();
+        UpdateParticles(dt);
         BeginDrawing();
         ClearBackground(BLACK);
         Draw_Star();
-        DrawPlayerShip(player.x, player.y, WHITE);
+        //DrawPlayerShip(player.x, player.y, WHITE);
+        // DrawPlayerHitboxes();
+        // nava palpaie cat timp e imuna; dispare complet la game over
+        bool showShip = !game_over &&
+                        (invinceble_timer <= 0 || ((int)(invinceble_timer * 10) % 2 == 0));
+        if (showShip) DrawPlayerShip(player.x, player.y, WHITE);
         // DrawPlayerHitboxes();
         DrawBullets();
         DrawEnemyBullets();
         DrawEnemy(RED);
+        DrawParticles();
         DrawText(TextFormat("Wave %d: %.0f", Wave_Count, Wave_Timer), 20, 20, 20, WHITE);
         if (Wave_Timer <= 0 && Wave_Count<3 && Wave_Pause > 0) {
             DrawText(waveText, (screenWidth - textWidth) / 2, (screenHeight - 50) / 2, 50, WHITE);
