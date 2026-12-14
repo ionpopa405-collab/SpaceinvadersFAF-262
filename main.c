@@ -18,19 +18,22 @@ float Enemy_Cooldown=0.3f;
 float Enemy_Timer=0.0f;
 float Enemy_Bullet_Speed=7.0f;
 int enemy_count = 0;
-short enemy_bullet_chance;
 float enemy_bullet_cooldown = 0.0f;
+int enemy_bullet_count = 0;
 
 typedef struct Enemy{
     float enemy_x;
     float enemy_y;
     short enemy_type;
-    float bullet_x;
-    float bullet_y;
-    bool bulletisActive;
     bool isAlive;
 } Enemy;
-Enemy *enemies;
+Enemy *enemies = NULL;
+typedef struct EnemyBullet {
+    float enemy_bullet_x;
+    float enemy_bullet_y;
+    bool isActive;
+} EnemyBullet;
+EnemyBullet *enemy_bullets = NULL;
 
 Texture2D spaceship;
 void DrawPlayerShip(float x, float y, Color color) {
@@ -71,13 +74,41 @@ void DrawPlayerHitboxes(void) {
     }
 }
 
+
+void SpawnEnemy(void) {
+    int slot = -1;
+    for (int i = 0; i < enemy_count; i++) {
+        if (!enemies[i].isAlive) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == -1) {
+        Enemy *tmp = realloc(enemies, sizeof(Enemy) * (enemy_count + 1));
+        if (tmp == NULL) return;
+        enemies = tmp;
+        slot = enemy_count++;
+    }
+    enemies[slot].enemy_x = rand() % (screenWidth - 36); // enemy is 36 px wide
+    enemies[slot].enemy_y = -30.0f;
+    enemies[slot].enemy_type = 1;
+    enemies[slot].isAlive = true;
+}
+
+void UpdateEnemies(void) {
+    for (int i = 0; i < enemy_count; i++) {
+        if (enemies[i].isAlive) {
+            enemies[i].enemy_y += Enemy_Speed;
+            if (enemies[i].enemy_y > screenHeight) {
+                enemies[i].isAlive = false;
+            }
+        }
+    }
+}
+
 void DrawEnemy(Color color) {
     for (int i=0; i<enemy_count; i++) {
         if(enemies[i].enemy_type==1 && enemies[i].isAlive==true) {
-            enemies[i].enemy_y += Enemy_Speed;
-            if(enemies[i].enemy_y>screenHeight) {
-                enemies[i].isAlive=false;
-            }
             DrawRectangle((int)enemies[i].enemy_x + 8,  (int)enemies[i].enemy_y,      20, 4, color); // top of head
             DrawRectangle((int)enemies[i].enemy_x + 4,  (int)enemies[i].enemy_y + 4,  28, 4, color);
             DrawRectangle((int)enemies[i].enemy_x,      (int)enemies[i].enemy_y + 8,  36, 4, color); // widest row
@@ -150,16 +181,69 @@ void DrawBullets() {
         }
     }
 }
+void FireEnemyBullet(float x, float y) {
+    int slot = -1;
+    for (int i = 0; i < enemy_bullet_count; i++) {
+        if (!enemy_bullets[i].isActive) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == -1) {
+        EnemyBullet *tmp = realloc(enemy_bullets, sizeof(EnemyBullet) * (enemy_bullet_count + 1));
+        if (tmp == NULL) return;
+        enemy_bullets = tmp;
+        slot = enemy_bullet_count++;
+    }
+    enemy_bullets[slot].enemy_bullet_x = x;
+    enemy_bullets[slot].enemy_bullet_y = y;
+    enemy_bullets[slot].isActive = true;
+}
+
+void UpdateEnemyBullets() {
+    for (int i = 0; i < enemy_bullet_count; i++) {
+        if (enemy_bullets[i].isActive == true) {
+            enemy_bullets[i].enemy_bullet_y += Enemy_Bullet_Speed;
+            if (enemy_bullets[i].enemy_bullet_y > screenHeight) {
+                enemy_bullets[i].isActive = false;
+            }
+        }
+    }
+}
 
 void DrawEnemyBullets() {
-    for (int i = 0; i < enemy_count; i++) {
-        if (enemies[i].bulletisActive == true) {
-            enemies[i].bullet_y += Enemy_Bullet_Speed;
-            if (enemies[i].bullet_y > screenHeight) {
-                enemies[i].bulletisActive = false;
+    for (int i = 0; i < enemy_bullet_count; i++) {
+        if (enemy_bullets[i].isActive == true) {
+            DrawRectangle((int)enemy_bullets[i].enemy_bullet_x,
+                          (int)enemy_bullets[i].enemy_bullet_y, 4, 12, BLUE);
+        }
+    }
+}
+
+void CheckBulletEnemyCollisions(void) {
+    for (int i = 0; i < bullet_count; i++) {
+        if (!bullets[i].isActive) continue;
+
+        Rectangle bulletRect = {
+            bullets[i].bullet_x,
+            bullets[i].bullet_y,
+            4, 12
+        };
+
+        for (int j = 0; j < enemy_count; j++) {
+            if (!enemies[j].isAlive) continue;
+
+            Rectangle enemyRect = {
+                enemies[j].enemy_x,
+                enemies[j].enemy_y,
+                36, 32
+            };
+
+            if (CheckCollisionRecs(bulletRect, enemyRect)) {
+                bullets[i].isActive = false;
+                enemies[j].isAlive = false;
+                break; // glontul e consumat, nu mai verifica alti inamici
             }
-            DrawRectangle((int)enemies[i].bullet_x,
-                          (int)enemies[i].bullet_y, 4, 12, BLUE);
         }
     }
 }
@@ -167,13 +251,15 @@ void DrawEnemyBullets() {
 int main(void) {
     srand(time(NULL));
     for (int i = 0; i < star_count; i++) {
-        int starpos_x=rand()%screenWidth;
-        int starpos_y=rand()%screenHeight;
-        starposx[i]=starpos_x;
-        starposy[i]=starpos_y;
+        starposx[i] = rand() % screenWidth;
+        starposy[i] = rand() % screenHeight;
     }
     InitWindow(screenWidth, screenHeight, "Space Invaders");
     spaceship = LoadTexture("assets/spaceship.png");
+    if (spaceship.id == 0) {
+        CloseWindow();
+        return 1;
+    }
     SetTextureFilter(spaceship, TEXTURE_FILTER_POINT);
     SetTargetFPS(60);
 
@@ -185,14 +271,15 @@ int main(void) {
     float speed = 5.0f;
 
     while (!WindowShouldClose()) {
-        Wave_Timer -= GetFrameTime();
-        enemy_bullet_cooldown += GetFrameTime();
-        Enemy_Timer += GetFrameTime();
+        float dt = GetFrameTime();
+        Wave_Timer -= dt;
+        enemy_bullet_cooldown += dt;
+        Enemy_Timer += dt;
         if (IsKeyPressed(KEY_F11)) {
             ToggleBorderlessWindowed();
         }
         if (Wave_Timer <= 0 && Wave_Count<3) {
-            Wave_Pause -= GetFrameTime();
+            Wave_Pause -= dt;
             if (Wave_Pause <= 0) {
                 Wave_Timer = 30.0f;
                 Wave_Pause = 10.0f;
@@ -205,26 +292,16 @@ int main(void) {
         }
         if (Enemy_Timer >= Enemy_Cooldown && Wave_Timer > 0 && Wave_Count<=3) {
             Enemy_Timer = 0.0f;
-            Enemy *tmp = realloc(enemies, sizeof(Enemy) * (enemy_count + 1));
-            if (tmp != NULL) {
-                enemies = tmp;
-                enemy_count += 1;
-                enemies[enemy_count-1].enemy_x = rand() % (screenWidth - 10);
-                enemies[enemy_count-1].enemy_y = -30.0f;
-                enemies[enemy_count-1].enemy_type = 1;
-                enemies[enemy_count-1].isAlive = true;
-                enemies[enemy_count-1].bulletisActive = false;
-            }
+            SpawnEnemy();
         }
         if (enemy_bullet_cooldown >= 0.5f) {
             enemy_bullet_cooldown = 0.0f;
             for (int i = 0; i < enemy_count; i++) {
-                if (enemies[i].isAlive && !enemies[i].bulletisActive) {
-                    enemy_bullet_chance = rand() % 100;
-                    if (enemy_bullet_chance*Wave_Count > 80) {
-                        enemies[i].bullet_x = enemies[i].enemy_x + 16; // Center of the enemy
-                        enemies[i].bullet_y = enemies[i].enemy_y + 30; // Just below the enemy
-                        enemies[i].bulletisActive = true;
+                if (enemies[i].isAlive == true && enemies[i].enemy_y > 0) {
+                    int chance = rand() % 101;
+                    if (chance * Wave_Count > 80) {
+                        FireEnemyBullet(enemies[i].enemy_x + 16,  // center of the enemy
+                                        enemies[i].enemy_y + 30); // just below the enemy
                     }
                 }
             }
@@ -233,7 +310,6 @@ int main(void) {
         if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) player.x += speed;
         if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) player.y -= speed;
         if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) player.y += speed;
-        UpdatePlayerHitboxes(player.x, player.y);
         if (player.x < 2)
             player.x = 2;
         if (player.x > screenWidth - 52)
@@ -243,7 +319,6 @@ int main(void) {
         if (player.y > screenHeight - player.height)
             player.y = screenHeight - player.height;
 
-        // Update hitboxes after clamping so they match the drawn ship
         UpdatePlayerHitboxes(player.x, player.y);
 
         const char *waveText = TextFormat("Wave %d Coming", Wave_Count + 1);
@@ -252,6 +327,9 @@ int main(void) {
             FireBullet(player.x, player.y);
         }
         UpdateBullets();
+        UpdateEnemies();
+        UpdateEnemyBullets();
+        CheckBulletEnemyCollisions();
         BeginDrawing();
         ClearBackground(BLACK);
         Draw_Star();
@@ -262,12 +340,13 @@ int main(void) {
         DrawEnemy(RED);
         DrawText(TextFormat("Wave %d: %.0f", Wave_Count, Wave_Timer), 20, 20, 20, WHITE);
         if (Wave_Timer <= 0 && Wave_Count<3 && Wave_Pause > 0) {
-            DrawText(TextFormat("Wave %d Coming", Wave_Count+1), (screenWidth - textWidth) / 2.0f, (screenHeight - 50) / 2.0f, 50, WHITE);
-            DrawText(TextFormat("%.0f", Wave_Pause), screenWidth/ 2.0f-11, (screenHeight) / 2.0f+40, 30, WHITE);
+            DrawText(waveText, (screenWidth - textWidth) / 2, (screenHeight - 50) / 2, 50, WHITE);
+            DrawText(TextFormat("%.0f", Wave_Pause), screenWidth / 2 - 11, screenHeight / 2 + 40, 30, WHITE);
         }
         EndDrawing();
     }
     free(enemies);
+    free(enemy_bullets);
     UnloadTexture(spaceship);
     CloseWindow();
     return 0;
