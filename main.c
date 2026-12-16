@@ -3,6 +3,7 @@
 #include <time.h>
 #include <math.h>
 #include "raylib.h"
+#include "game_state.h"
 #define star_count 75
 #define bullet_count 50
 #define hitbox_count 5
@@ -465,13 +466,17 @@ int main(void) {
     };
     float speed = 5.0f;
 
+    GameState state = STATE_MENU;
+
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
         if (IsKeyPressed(KEY_F11)) {
             ToggleBorderlessWindowed();
         }
 
-        if (!game_over) {
+        state = UpdateGameState(state, game_over);
+
+        if (state == STATE_PLAYING && !game_over) {
             Wave_Timer -= dt;
             enemy_bullet_cooldown += dt;
             Enemy_Timer += dt;
@@ -529,12 +534,12 @@ int main(void) {
             CheckBulletEnemyCollisions();
             CheckEnemyBulletPlayerCollisions();
             CheckEnemyPlayerCollisions();
-        } else if (IsKeyPressed(KEY_R)) {
+        } else if (game_over && IsKeyPressed(KEY_R)) {
             ResetGame(&player);
         }
 
         // particulele merg mereu, ca explozia sa se vada si pe ecranul de Game Over
-        UpdateParticles(dt);
+        if (state != STATE_PAUSED) UpdateParticles(dt);
 
         const char *waveText = TextFormat("Wave %d Coming", Wave_Count + 1);
         int textWidth = MeasureText(waveText, 50);
@@ -564,6 +569,8 @@ int main(void) {
         }
 
         if (game_over) DrawGameOverScreen();
+        if (state == STATE_MENU) DrawMenuScreen(screenWidth, screenHeight);
+        if (state == STATE_PAUSED) DrawPauseScreen(screenWidth, screenHeight);
         EndDrawing();
     }
     free(enemies);

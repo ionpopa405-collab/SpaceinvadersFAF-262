@@ -20,7 +20,10 @@ if (NOT raylib_FOUND)
     FetchContent_MakeAvailable(raylib)
 endif()
 
-add_executable(SpaceinvadersFAF_262 main.c)
+add_executable(SpaceinvadersFAF_262
+        main.c
+        game_state.c
+)
 target_link_libraries(SpaceinvadersFAF_262 raylib)
 
 add_custom_command(TARGET SpaceinvadersFAF_262 POST_BUILD
