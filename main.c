@@ -6,7 +6,7 @@
 #define star_count 75
 #define bullet_count 50
 #define hitbox_count 5
-#define player_starting_lives 3
+#define player_starting_lives 5
 #define invinceble_time 1.5f
 #define particle_count 600
 
@@ -27,6 +27,8 @@ int enemy_bullet_count = 0;
 short player_lives = player_starting_lives;
 bool game_over = false;
 float invinceble_timer = 0.0f;
+int score = 0;
+int best_score = 0;
 
 
 typedef struct Enemy{
@@ -287,11 +289,13 @@ void DrawEnemyBullets() {
 void DamagePlayer(float hitX, float hitY) {
     if (invinceble_timer > 0 || game_over) return;
 
-    //player_lives--;
+    player_lives--;
     invinceble_timer = invinceble_time;
 
     if (player_lives <= 0) {
+        player_lives = 0;
         game_over = true;
+        if (score > best_score) best_score = score;
         // explozie mare din mijlocul navei
         Rectangle body = playerHitboxes[2];
         SpawnSparks(body.x + body.width / 2, body.y + body.height / 2,
@@ -326,6 +330,7 @@ void CheckBulletEnemyCollisions() {
             if (CheckCollisionRecs(bulletRect, enemyRect)) {
                 bullets[i].isActive = false;
                 enemies[j].isAlive = false;
+                score += 10;
                 SpawnSparks(enemies[j].enemy_x + 18, enemies[j].enemy_y + 16,
                             20, RED, ORANGE);
                 break; // glontul e consumat, nu mai verifica alti inamici
@@ -335,6 +340,8 @@ void CheckBulletEnemyCollisions() {
 }
 
 void CheckEnemyBulletPlayerCollisions() {
+    if (invinceble_timer > 0 || game_over) return;
+
     for (int i = 0; i < enemy_bullet_count; i++) {
         if (!enemy_bullets[i].isActive) continue;
 
@@ -347,9 +354,8 @@ void CheckEnemyBulletPlayerCollisions() {
         for (int h = 0; h < hitbox_count; h++) {
             if (CheckCollisionRecs(b, playerHitboxes[h])) {
                 enemy_bullets[i].isActive = false;
-                DamagePlayer(b.x + 2, b.y + 12);// aici scade viata / game over
+                DamagePlayer(b.x + 2, b.y + 12);
                 return;
-                break;
             }
         }
     }
@@ -394,7 +400,47 @@ void ResetGame(Rectangle *player) {
 
     player_lives = player_starting_lives;
     invinceble_timer = 0.0f;
+    score = 0;
     game_over = false;
+}
+
+// Vieti in coltul din dreapta sus: patrate pline = vieti ramase, goale = vieti pierdute
+void DrawLives(void) {
+    const int size = 18;
+    const int gap = 6;
+    const int totalWidth = player_starting_lives * size + (player_starting_lives - 1) * gap;
+    int startX = screenWidth - 20 - totalWidth;
+
+    const char *label = "Lives";
+    DrawText(label, screenWidth - 20 - MeasureText(label, 20), 20, 20, WHITE);
+
+    for (int i = 0; i < player_starting_lives; i++) {
+        int x = startX + i * (size + gap);
+        if (i < player_lives) {
+            DrawRectangle(x, 48, size, size, RED);
+        } else {
+            DrawRectangleLines(x, 48, size, size, DARKGRAY);
+        }
+    }
+}
+
+void DrawGameOverScreen(void) {
+    DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.7f));
+
+    const char *goText = "GAME OVER";
+    DrawText(goText, (screenWidth - MeasureText(goText, 70)) / 2, screenHeight / 2 - 110, 70, RED);
+
+    const char *scText = TextFormat("Score: %d", score);
+    DrawText(scText, (screenWidth - MeasureText(scText, 30)) / 2, screenHeight / 2 - 10, 30, WHITE);
+
+    const char *bsText = TextFormat("Best: %d", best_score);
+    DrawText(bsText, (screenWidth - MeasureText(bsText, 24)) / 2, screenHeight / 2 + 30, 24, YELLOW);
+
+    // text care palpaie
+    if ((int)(GetTime() * 2) % 2 == 0) {
+        const char *rsText = "Press R to restart";
+        DrawText(rsText, (screenWidth - MeasureText(rsText, 28)) / 2, screenHeight / 2 + 90, 28, LIGHTGRAY);
+    }
 }
 
 int main(void) {
@@ -421,88 +467,103 @@ int main(void) {
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
-        Wave_Timer -= dt;
-        enemy_bullet_cooldown += dt;
-        Enemy_Timer += dt;
-        if (invinceble_timer > 0) invinceble_timer -= dt;
         if (IsKeyPressed(KEY_F11)) {
             ToggleBorderlessWindowed();
         }
-        if (Wave_Timer <= 0 && Wave_Count<3) {
-            Wave_Pause -= dt;
-            if (Wave_Pause <= 0) {
-                Wave_Timer = 30.0f;
-                Wave_Pause = 10.0f;
-                Wave_Count++;
-                Enemy_Speed += 1.0f;
-                Enemy_Cooldown -= 0.1f;
-            } else {
-                Wave_Timer = 0;
+
+        if (!game_over) {
+            Wave_Timer -= dt;
+            enemy_bullet_cooldown += dt;
+            Enemy_Timer += dt;
+            if (invinceble_timer > 0) invinceble_timer -= dt;
+
+            if (Wave_Timer <= 0 && Wave_Count<3) {
+                Wave_Pause -= dt;
+                if (Wave_Pause <= 0) {
+                    Wave_Timer = 30.0f;
+                    Wave_Pause = 10.0f;
+                    Wave_Count++;
+                    Enemy_Speed += 1.0f;
+                    Enemy_Cooldown -= 0.1f;
+                } else {
+                    Wave_Timer = 0;
+                }
             }
-        }
-        if (Enemy_Timer >= Enemy_Cooldown && Wave_Timer > 0 && Wave_Count<=3) {
-            Enemy_Timer = 0.0f;
-            SpawnEnemy();
-        }
-        if (enemy_bullet_cooldown >= 0.5f) {
-            enemy_bullet_cooldown = 0.0f;
-            for (int i = 0; i < enemy_count; i++) {
-                if (enemies[i].isAlive == true && enemies[i].enemy_y > 0) {
-                    int chance = rand() % 101;
-                    if (chance * Wave_Count > 80) {
-                        FireEnemyBullet(enemies[i].enemy_x + 16,  // center of the enemy
-                                        enemies[i].enemy_y + 30); // just below the enemy
+            if (Enemy_Timer >= Enemy_Cooldown && Wave_Timer > 0 && Wave_Count<=3) {
+                Enemy_Timer = 0.0f;
+                SpawnEnemy();
+            }
+            if (enemy_bullet_cooldown >= 0.5f) {
+                enemy_bullet_cooldown = 0.0f;
+                for (int i = 0; i < enemy_count; i++) {
+                    if (enemies[i].isAlive == true && enemies[i].enemy_y > 0) {
+                        int chance = rand() % 101;
+                        if (chance * Wave_Count > 80) {
+                            FireEnemyBullet(enemies[i].enemy_x + 16,  // center of the enemy
+                                            enemies[i].enemy_y + 30); // just below the enemy
+                        }
                     }
                 }
             }
+            if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A))  player.x -= speed;
+            if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) player.x += speed;
+            if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) player.y -= speed;
+            if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) player.y += speed;
+            if (player.x < 2)
+                player.x = 2;
+            if (player.x > screenWidth - 52)
+                player.x = screenWidth - 52;
+            if (player.y < 0)
+                player.y = 0;
+            if (player.y > screenHeight - player.height)
+                player.y = screenHeight - player.height;
+
+            UpdatePlayerHitboxes(player.x, player.y);
+
+            if (IsKeyPressed(KEY_SPACE)) {
+                FireBullet(player.x, player.y);
+            }
+            UpdateBullets();
+            UpdateEnemies();
+            UpdateEnemyBullets();
+            CheckBulletEnemyCollisions();
+            CheckEnemyBulletPlayerCollisions();
+            CheckEnemyPlayerCollisions();
+        } else if (IsKeyPressed(KEY_R)) {
+            ResetGame(&player);
         }
-        if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A))  player.x -= speed;
-        if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) player.x += speed;
-        if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) player.y -= speed;
-        if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) player.y += speed;
-        if (player.x < 2)
-            player.x = 2;
-        if (player.x > screenWidth - 52)
-            player.x = screenWidth - 52;
-        if (player.y < 0)
-            player.y = 0;
-        if (player.y > screenHeight - player.height)
-            player.y = screenHeight - player.height;
 
-        UpdatePlayerHitboxes(player.x, player.y);
-
-        CheckEnemyBulletPlayerCollisions();
+        // particulele merg mereu, ca explozia sa se vada si pe ecranul de Game Over
+        UpdateParticles(dt);
 
         const char *waveText = TextFormat("Wave %d Coming", Wave_Count + 1);
         int textWidth = MeasureText(waveText, 50);
-        if (IsKeyPressed(KEY_SPACE)) {
-            FireBullet(player.x, player.y);
-        }
-        UpdateBullets();
-        UpdateEnemies();
-        UpdateEnemyBullets();
-        CheckBulletEnemyCollisions();
-        CheckEnemyPlayerCollisions();
-        UpdateParticles(dt);
+
         BeginDrawing();
         ClearBackground(BLACK);
         Draw_Star();
-        //DrawPlayerShip(player.x, player.y, WHITE);
-        // DrawPlayerHitboxes();
-        // nava palpaie cat timp e imuna; dispare complet la game over
+
+        // nava palpaie cat timp e imuna; dispare la game over
         bool showShip = !game_over &&
                         (invinceble_timer <= 0 || ((int)(invinceble_timer * 10) % 2 == 0));
         if (showShip) DrawPlayerShip(player.x, player.y, WHITE);
         // DrawPlayerHitboxes();
+
         DrawBullets();
         DrawEnemyBullets();
         DrawEnemy(RED);
         DrawParticles();
+
         DrawText(TextFormat("Wave %d: %.0f", Wave_Count, Wave_Timer), 20, 20, 20, WHITE);
-        if (Wave_Timer <= 0 && Wave_Count<3 && Wave_Pause > 0) {
+        DrawText(TextFormat("Score: %d", score), 20, 50, 20, YELLOW);
+        DrawLives();
+
+        if (!game_over && Wave_Timer <= 0 && Wave_Count<3 && Wave_Pause > 0) {
             DrawText(waveText, (screenWidth - textWidth) / 2, (screenHeight - 50) / 2, 50, WHITE);
             DrawText(TextFormat("%.0f", Wave_Pause), screenWidth / 2 - 11, screenHeight / 2 + 40, 30, WHITE);
         }
+
+        if (game_over) DrawGameOverScreen();
         EndDrawing();
     }
     free(enemies);
